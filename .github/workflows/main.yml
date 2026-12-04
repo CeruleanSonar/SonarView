@@ -13,6 +13,8 @@ on:
 defaults:
   run:
     shell: bash
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.release && 'release' || github.run_id }}
 jobs:
   # Fetches the hg revision to build, and caches its repository for the other jobs, which check it
   # out from there. Outputs its changeset, and its version, from the root package.json, which is
@@ -122,9 +124,11 @@ jobs:
           enableCrossOsArchive: true
           fail-on-cache-miss: true
       - name: Mercurial Checkout
-        run: hg update --clean -r "${{ needs.checkout.outputs.rev }}"
+        env:
+          REV: ${{ needs.checkout.outputs.rev }}
+        run: hg update --clean -r "$REV"
       - name: Setup Node
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@v7
         with:
           node-version: 26.5.0
           cache: npm
@@ -201,7 +205,9 @@ jobs:
           enableCrossOsArchive: true
           fail-on-cache-miss: true
       - name: Mercurial Checkout
-        run: hg update --clean -r "${{ needs.checkout.outputs.rev }}"
+        env:
+          REV: ${{ needs.checkout.outputs.rev }}
+        run: hg update --clean -r "$REV"
       # To push the image, and to pull the os3d image that compose.yaml pins
       - name: Log in to ghcr.io
         uses: docker/login-action@v4
@@ -209,11 +215,14 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # setup-qemu-action not needed: the Dockerfile cross-compiles, so nothing runs under emulation.
+      # Anecdotally, node on arm has had trouble under qemu
       - name: Build and push
         env:
           npm_package_version: ${{ needs.checkout.outputs.version }}
+          REV: ${{ needs.checkout.outputs.rev }}
         run: |
-          ref="ghcr.io/ceruleansonar/sonarview:run-${{ github.run_id }}.${{ github.run_attempt }}"
+          ref="ghcr.io/ceruleansonar/sonarview:run-$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
           docker compose -f src-docker/compose.yaml -f - build --push <<EOF
           services:
              server:
@@ -221,7 +230,7 @@ jobs:
                 build:
                    platforms: [linux/amd64, linux/arm64, linux/arm/v7]
                    labels:
-                      org.opencontainers.image.revision: ${{ needs.checkout.outputs.rev }}
+                      org.opencontainers.image.revision: $REV
           EOF
           echo "$ref" > "$RUNNER_TEMP/sonarview-docker-image.txt"
           echo "Pushed \`$ref\`" >> "$GITHUB_STEP_SUMMARY"

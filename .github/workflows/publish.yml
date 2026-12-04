@@ -78,5 +78,8 @@ jobs:
             tags+=(--tag "$TARGET_DOCKER_REPOSITORY:latest")
             copied+=" and \`:latest\`"
           fi
-          docker buildx imagetools create "${tags[@]}" "$SOURCE"
+          docker buildx imagetools create "${tags[@]}" "$SOURCE" || {
+            echo "::error title=Couldn't copy to Docker Hub::$(printf '%q ' docker buildx imagetools create "${tags[@]}" "$SOURCE")"
+            exit 1
+          }
           echo "Copied \`$SOURCE\` to $copied" >> "$GITHUB_STEP_SUMMARY"
